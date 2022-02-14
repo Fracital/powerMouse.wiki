@@ -45,8 +45,8 @@ async function tompSubmit(event){
 	
 	await boot.ready;
 	
-	const newAddress = boot.html(
+	const newAddress = boot.html(search.query(input.value));
 	
-	location.assign(boot.html(search.query(input.value)));
+	location.assign(newAddress);
 }
 ```
