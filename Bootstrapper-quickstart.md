@@ -7,7 +7,7 @@ This documentation assumes your TOMP directory is on the root of your webserver 
 Place this in your head or body tag:
 
 ```html
-<script src='/tomp/bootstrapper'></script>
+<script src='/tomp/bootstrapper.js'></script>
 ```
 
 2. Create a form.
