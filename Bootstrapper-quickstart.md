@@ -36,6 +36,7 @@ form.addEventListener('submit', tompSubmit);
 ```js
 const boot = new TOMPBoot({
 	bare: '/bare/',
+	directory: '/tomp/',
 });
 
 const search = new TOMPBoot.SearchBuilder('https://searx.ru/search?q=%s');
