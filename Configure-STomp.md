@@ -1,4 +1,4 @@
-This page is the reference for everything you can pass to STomp and everything you can call on it: the options of `StompController` and `RemoteController`, their members, methods and events, `Frame`, `RemoteFrame`, `SearchBuilder`, and the package exports. Every default here was read from the source on `master`. If you are setting STomp up for the first time, start with the [Bootstrapper quickstart](Bootstrapper-quickstart) and come back here when you need a specific option.
+This page is the reference for everything you can pass to STomp and everything you can call on it: the options of `StompController` and `RemoteController`, their members, methods and events, `Frame`, `RemoteFrame`, `SearchBuilder`, search suggestions, the omnibox module, and the package exports. Every default here was read from the source on `master`. If you are setting STomp up for the first time, start with the [Bootstrapper quickstart](Bootstrapper-quickstart) and come back here when you need a specific option.
 
 Contents:
 
@@ -11,6 +11,8 @@ Contents:
 - [RemoteController members, methods and events](#remotecontroller-members-methods-and-events)
 - [Frame and RemoteFrame](#frame-and-remoteframe)
 - [SearchBuilder](#searchbuilder)
+- [Search suggestions](#search-suggestions)
+- [Omnibox](#omnibox)
 - [Data shapes](#data-shapes)
 - [Minimal, typical and hardened](#minimal-typical-and-hardened)
 - [Troubleshooting](#troubleshooting)
@@ -62,8 +64,10 @@ The ES module `dist/controller.mjs`, with types in `dist/types/controller/index.
 | `RemoteController` | class | The host-side controller for origin isolation |
 | `Frame`, `RemoteFrame` | classes | What `createFrame()` returns; you do not construct them yourself |
 | `SearchBuilder` | class | Turns address bar text into a URL ([SearchBuilder](#searchbuilder)) |
+| `SEARCH_ENGINES` | array | The search engines `suggest()` knows ([search suggestions](#search-suggestions)) |
+| `searchEngine(name)` | function | The `SEARCH_ENGINES` entry for an id or a results template, or `null` |
 | `Http3Transport` | class | The HTTP/3 wrapper for a transport instance you construct yourself ([Transports and Wisp](Transports-and-Wisp)) |
-| `DEFAULT_ASSETS` | object | The default file names of `dist/` ([assets](#assets)) |
+| `DEFAULT_ASSETS` | object | The default file names of `dist/` ([assets](#assets)), the same object as `StompController.DEFAULT_ASSETS` |
 | `DEFAULT_NAMES` | object | The fallback helper names ([names](#names)) |
 | `DEFAULT_SANDBOX` | string | The default `sandbox` attribute of proxied frames |
 | `BUILD` | string | This bundle's build, such as `4.2.0+69a79e8a7f20` (also `controller.build`) |
@@ -72,7 +76,7 @@ The ES module `dist/controller.mjs`, with types in `dist/types/controller/index.
 
 The module also exports helpers such as `navigateReport`, `openRequest`, `cookieJar`, `passkeyManager`, `frameOfSource`, `entriesAcross` and `runsExpectation`. STomp's own controller frame and tests use them. They are not part of the host API and can change without notice.
 
-Type-only exports include `ControllerInit`, `RemoteControllerInit`, `TransportDescriptor`, `Http3DescriptorOptions`, `Http3Options`, `WispWebTransportOptions`, `CarrierInfo`, `Config`, `ConfigCodec`, `Assets`, `HelperNames`, `InitHooks`, `HookScript`, `HookContext`, `HookErrorInfo`, `RequestRule`, `RequestRuleMatch`, `RequestRuleAction`, `NavigateInfo`, `RequestInfo`, `RequestEvent`, `CookieRecord`, `CookieJar`, `StaleInfo`, `FrameInfo`, `AdblockOptions`, `AdblockList`, `AdblockApplied`, `PermissionRequest`, `PasskeysInit`, `PasskeyRequest`, `PasskeyAnswer`, `PasskeyInfo`, `PasskeyManager`, `RemotePasskeysInit`, `RemotePasskeyRequest` and `ProxyTransport`.
+Type-only exports include `ControllerInit`, `RemoteControllerInit`, `TransportDescriptor`, `Http3DescriptorOptions`, `Http3Options`, `WispWebTransportOptions`, `CarrierInfo`, `Config`, `ConfigCodec`, `Assets`, `HelperNames`, `InitHooks`, `HookScript`, `HookContext`, `HookErrorInfo`, `RequestRule`, `RequestRuleMatch`, `RequestRuleAction`, `NavigateInfo`, `RequestInfo`, `RequestEvent`, `CookieRecord`, `CookieJar`, `StaleInfo`, `FrameInfo`, `AdblockOptions`, `AdblockList`, `AdblockApplied`, `PermissionRequest`, `PasskeysInit`, `PasskeyRequest`, `PasskeyAnswer`, `PasskeyInfo`, `PasskeyManager`, `RemotePasskeysInit`, `RemotePasskeyRequest`, `SearchEngine`, `SuggestOptions` and `ProxyTransport`.
 
 A few types that options use are not exported by name: the shields entry, the site pool option, `RemoteController`'s request and permission events, and the shards option. Derive them from the init types:
 
@@ -95,14 +99,27 @@ import { stompPath } from '@sysce/stomp/path';
 app.use('/stomp/', express.static(stompPath));
 ```
 
+### `@sysce/stomp/omnibox`
+
+The ES module `dist/omnibox.mjs`, with types in `dist/types/omnibox/index.d.ts`. It is the address bar dropdown described under [Omnibox](#omnibox), and it exports `SEARCH_ENGINES` and `searchEngine` too. No proxied page and no controller bundle loads it, so a host that does not import it pays nothing for it.
+
+```js
+import { attachOmnibox, visitHistory, tabRows } from '@sysce/stomp/omnibox';
+```
+
+Without a bundler, import `/stomp/omnibox.mjs` from wherever you serve `dist/`.
+
 ### Classic scripts
 
-`dist/Controller.js` defines the globals `StompController` and `StompRemoteController`. `dist/SearchBuilder.js` defines `SearchBuilder`. Use them when your page has no module loader:
+`dist/Controller.js` defines the globals `StompController` and `StompRemoteController`. `dist/SearchBuilder.js` defines `SearchBuilder`. `dist/omnibox.js` defines `Omnibox`, an object with every export of `@sysce/stomp/omnibox`. Use them when your page has no module loader:
 
 ```html
 <script src="/stomp/Controller.js"></script>
 <script src="/stomp/SearchBuilder.js"></script>
+<script src="/stomp/omnibox.js"></script>
 ```
+
+`Controller.js` has no `SEARCH_ENGINES` global. A classic-script page reads `Omnibox.SEARCH_ENGINES`.
 
 ## Options
 
@@ -324,8 +341,11 @@ controller.shields.set('www.example.com', { mode: 'allow' });
 | `rtcWorker`, `rtc`, `rtcStack` | `rtcWorker.js`, `rtc.wasm`, `rtcStack.js` | WebRTC over wisp, loaded the first time a page uses `RTCPeerConnection` |
 | `controllerFrame`, `controllerFrameScript` | `controllerFrame.html`, `controllerFrame.js` | `RemoteController`'s hidden frame and its script |
 | `siteFrameScript` | `siteFrame.js` | The site pool's agent frame script |
+| `omnibox` | `omnibox.js` | The address bar dropdown ([Omnibox](#omnibox)). STomp never requests it. Your page loads it by this name |
 
-`dist/` also has `controller.mjs`, `Controller.js` and `SearchBuilder.js`, which your page loads by whatever URL you give it, and `codec.wasm` and `build.json`, which nothing requests at run time.
+`dist/` also has `controller.mjs`, `Controller.js`, `SearchBuilder.js` and `omnibox.mjs`, which your page loads by whatever URL you give it, and `codec.wasm` and `build.json`, which nothing requests at run time.
+
+`StompController.DEFAULT_ASSETS` holds the default names, the table's middle column. It is the same object as the `DEFAULT_ASSETS` export, and the one way to read the names from the classic `Controller.js`. Use it for a file your page names itself, so each name comes from one place: `assets.omnibox || StompController.DEFAULT_ASSETS.omnibox`. The `omnibox` key is there for that reason. The controller accepts it in `assets` and does nothing with it.
 
 STomp asks for `rewriterLib`, `core`, the document bundles, `transportWorker`, `rewriteWorker`, `blocker`, `controllerFrame`, `controllerFrameScript` and `siteFrameScript` as `<name>?<hash of the bytes>`, so you can serve those URLs with `Cache-Control: immutable`. See [Deploy STomp](Deploy-STomp).
 
@@ -348,12 +368,20 @@ const assets = {
 	controllerFrame: 'cf.html',
 	controllerFrameScript: 'cf.js',
 	siteFrameScript: 'sf.js',
+	omnibox: 'ob.js',
 };
 const dir = '/static/v/';
 const { StompController } = await import(`${dir}app.mjs`); // controller.mjs, renamed
 const registration = await StompController.register(dir, { assets });
 const controller = new StompController({ serviceworker: registration, transport, directory: dir, assets });
+
+// a file your page loads itself, named from the same object
+const omnibox = document.createElement('script');
+omnibox.src = dir + (assets.omnibox || StompController.DEFAULT_ASSETS.omnibox);
+document.head.append(omnibox);
 ```
+
+[Deploy STomp](Deploy-STomp#serve-dist-under-your-own-names) covers vendoring `dist/` from the deploy's side.
 
 A key you leave out keeps its default name.
 
@@ -520,6 +548,7 @@ const transport = {
 
 | Member | What it does |
 | --- | --- |
+| `StompController.DEFAULT_ASSETS` | The default file names of `dist/`, keyed like `init.assets` (`serviceWorker: 'serviceWorker.js'`, `omnibox: 'omnibox.js'` and the rest). Read-only in the types. See [assets](#assets). |
 | `StompController.register(directory?, { assets?, updateViaCache? })` | Registers `<directory><assets.serviceWorker>` with `directory` as its scope and `updateViaCache: 'none'` unless you pass another value. Resolves with the registration once its worker is activated, or after 30 s with whatever it has, so a worker stuck installing never hangs your page. Throws if the browser has no service workers. Pass `directory`: the default is the directory of the calling script's file, or of your page for inline and module scripts. |
 
 ### Members
@@ -555,6 +584,7 @@ const transport = {
 | `rebind(worker?)` | `Promise<void>` | Talks to another service worker (default: the registration's active one) and shakes hands again. The controller does this on its own when a new worker activates. |
 | `setRules(rules)` | `Promise<void>` | Replaces the request rules |
 | `clearCache()` | `Promise<void>` | Drops the HTTP cache and the rewrite cache |
+| `suggest(text, options?)` | `Promise<string[]>` | A search engine's completions for `text`, asked through the transport. Waits for the transport only, so it works before `wait()` resolves. See [search suggestions](#search-suggestions). |
 | `forgetStorage(origin)` | `Promise<void>` | Clears a site's localStorage, sessionStorage, IndexedDB, Cache Storage and passkeys on the proxy origin. Cookies are separate: `cookies.clear(origin)`. |
 | `adblockDefaults()` | `AdblockList[]` | The default lists, untouched by `setAdblockLists`; empty with `adblock: false` |
 | `getAdblockLists()` | `AdblockList[]` | The lists in force now |
@@ -601,7 +631,7 @@ controller.addEventListener('rebind', () => hideBanner());
 
 Members: `proxyOrigin`, `directory` (a string), `id`, `build`, `config` (set once `wait()` resolves, `undefined` before), `stale`, `carrier`, `frames` (`RemoteFrame[]`), `isReady`, `element` (the hidden controller `<iframe>`), `cookies`, `passkeys`, `shields`, `siteMode`.
 
-Methods, as on `StompController`: `wait()`, `createFrame(iframe?)` (returns a `RemoteFrame`, sets `sandbox` and `referrerpolicy="no-referrer"`), `route(url)` (a URL on the proxy origin), `unroute(url)`, `setTransport(descriptor)`, `setRules(rules)`, `clearCache()`, `forgetStorage(origin)`, `adblockDefaults()`, `getAdblockLists()`, `setAdblockLists(lists)`, `refreshAdblockLists()`.
+Methods, as on `StompController`: `wait()`, `createFrame(iframe?)` (returns a `RemoteFrame`, sets `sandbox` and `referrerpolicy="no-referrer"`), `route(url)` (a URL on the proxy origin), `unroute(url)`, `setTransport(descriptor)`, `setRules(rules)`, `clearCache()`, `forgetStorage(origin)`, `suggest(text, options?)` (asked by the controller frame, see [search suggestions](#search-suggestions)), `adblockDefaults()`, `getAdblockLists()`, `setAdblockLists(lists)`, `refreshAdblockLists()`.
 
 What it does not have: `register()`, `rebind()`, `serviceworker`, `transport`, `transportHost`, `hookErrors` and the `transporthost` event.
 
@@ -666,6 +696,132 @@ await frame.go(search.query(addressBar.value));
 ```
 
 A bare host gets `http://`, not `https://`. If you want HTTPS first, prefix it yourself before calling `query()`.
+
+## Search suggestions
+
+`controller.suggest(text, options?)` returns a search engine's completions for what the user typed, the list a browser shows under its address bar. `StompController` and `RemoteController` both have it, in builds from `4.2.0-nightly.202611200512.g041dc67` on. It is a method of the controller because the request goes through the controller's transport. The engines' suggest endpoints send no CORS headers, and a request over the relay needs none, so you need no endpoint of your own and your server never sees what the user types.
+
+```js
+const completions = await controller.suggest('new york ti', { engine: 'duckduckgo', limit: 4 });
+// ['new york times', 'new york times games', 'new york times wordle', 'new york times crossword']
+```
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `engine` | `'google'` | An id of `SEARCH_ENGINES`, or the results template of one (the template you gave `SearchBuilder`, such as `'https://duckduckgo.com/?q=%s'`) |
+| `endpoint` | none | The suggest URL of an engine not in the list, with `%s` where the text goes. It must be `http:` or `https:`, and it wins over `engine` |
+| `limit` | `8` | The most completions returned. Chrome shows 8 at most |
+| `signal` | none | An `AbortSignal`. Aborting rejects the call at once with the signal's reason, and a late answer is dropped |
+
+It resolves to an array of strings: trimmed, each once, and never the text itself. The text is trimmed, runs of whitespace become one space, and it is cut at 200 characters. Text that is empty after trimming resolves to `[]` with no request. The endpoint must answer in the OpenSearch suggestions format, `[query, [completion, ...]]`; an answer in another shape, an empty body or a body over 256 KiB resolves to `[]` too. Bing's endpoint answered `204` with an empty body when this page was tested, so `engine: 'bing'` gave `[]`.
+
+It rejects when:
+
+- `engine` is neither an id nor a known template, or `endpoint` has no `%s` or is not `http(s)`: a `TypeError`, "Stomp: suggest() takes an engine of SEARCH_ENGINES, or an http(s) endpoint with %s for the query". `RemoteController` rejects with a plain `Error` with the same message, because the error's type does not survive the trip back from the controller frame.
+- The engine answers a status outside 200 to 299: "Stomp: the suggest endpoint answered 429", for example. Up to 3 redirects to `http(s)` URLs are followed first.
+- The transport fails.
+- `signal` aborts: with `signal.reason`, which is an `AbortError` `DOMException` after a plain `abort()`.
+
+The request is a `GET` that the host makes for itself, not one of a proxied page. It carries no cookies at all, neither the engine's nor any proxied page's, and no `Origin`, no `Referer` and no storage partition. Its headers are the ones Chrome sends for a request of the browser's own: `Sec-Fetch-Site: none`, `Sec-Fetch-Mode: no-cors`, `Sec-Fetch-Dest: empty`, the browser's `User-Agent`, `Accept-Encoding: gzip, deflate, br, zstd` (less when the transport decodes less) and `Accept-Language` from `navigator.languages`. The engine sees the text coming from the relay's IP address, with no cookie that ties it to an account.
+
+`StompController.suggest()` waits for the transport and nothing else: it needs no service worker, and it works before `wait()` resolves. `RemoteController.suggest()` is answered by the controller frame, through the transport there, after the frame's handshake. Its `signal` stays in your page: aborting rejects at once, and the frame's request runs to its end and its answer is dropped.
+
+Brave's endpoint answers `429` to headless Chrome's user agent. Test with another engine, or in a browser with a window.
+
+### SEARCH_ENGINES
+
+`SEARCH_ENGINES` is an array of `{ id, name, search, suggest }`: `search` is the results template you can give `SearchBuilder`, `suggest` the endpoint `suggest()` asks.
+
+| `id` | `name` | `search` | `suggest` |
+| --- | --- | --- | --- |
+| `google` | Google | `https://www.google.com/search?q=%s` | `https://www.google.com/complete/search?client=chrome&q=%s` |
+| `duckduckgo` | DuckDuckGo | `https://duckduckgo.com/?q=%s` | `https://duckduckgo.com/ac/?q=%s&type=list` |
+| `bing` | Bing | `https://www.bing.com/search?q=%s` | `https://www.bing.com/osjson.aspx?query=%s` |
+| `brave` | Brave | `https://search.brave.com/search?q=%s` | `https://search.brave.com/api/suggest?q=%s` |
+| `startpage` | Startpage | `https://www.startpage.com/do/search?q=%s` | DuckDuckGo's, since Startpage publishes no suggest endpoint |
+
+`searchEngine(name)` returns the entry whose `id` is `name`, or whose `search` template is `name` up to its `%s` (the scheme and a leading `www.` aside), and `null` for anything else. `searchEngine('https://duckduckgo.com/?q=%s')` is the DuckDuckGo entry, and `searchEngine('https://example.com/?q=%s')` is `null`. `suggest()` resolves `engine` the same way.
+
+Both are exported from `@sysce/stomp` and from `@sysce/stomp/omnibox`. With classic scripts, read `Omnibox.SEARCH_ENGINES`.
+
+## Omnibox
+
+The omnibox module puts a dropdown of ranked suggestions under any text input: your open tabs, the pages your tabs visited, your bookmarks and the engine's completions from `controller.suggest()`. The demo's two address bars are built on it. It is plain DOM code with no framework and no CSS of its own. Load it from `@sysce/stomp/omnibox` (`dist/omnibox.mjs`) or as the classic script `dist/omnibox.js`, whose global is `Omnibox` (see [package exports](#package-exports)). [Embed STomp in your site](Embed-STomp-in-your-site#suggest-as-the-user-types) wires it to a tabbed browser.
+
+### attachOmnibox(options)
+
+`attachOmnibox(options)` attaches the dropdown to `options.input` and returns a handle.
+
+| Option | Required | What it is |
+| --- | --- | --- |
+| `input` | yes | The `<input>`. It becomes an ARIA combobox (`role`, `aria-autocomplete`, `aria-controls`, `aria-expanded`, `aria-activedescendant`), and the browser's own `autocomplete` and `spellcheck` are turned off |
+| `list` | yes | The element the rows go in. It gets `role="listbox"`, and an `id` if it has none. It is empty while the list is closed, so `:empty { display: none }` hides it |
+| `search` | yes | The results template, `%s` the query, as for `SearchBuilder` |
+| `toUrl(text)` | no | What the first row opens. Default: `new SearchBuilder(search).query(text)` |
+| `engineName` | no | The name in the first row's "Search ... for" text. Default: the `SEARCH_ENGINES` name of `search`, else the host of `search` |
+| `local(text)` | yes | Your own rows for the text, scored. Build them with `tabRows`, `historyRows` and `bookmarkRows`. It runs on every keystroke |
+| `complete(text, signal)` | no | The engine's completions: `controller.suggest(text, { engine, signal })` |
+| `remote(text, signal)` | no | More rows of your own that take a request, asked at the same time as `complete` |
+| `picks()` | no | The empty box's rows, `{ jump?, recentSites, topSites, openTabs }`. `historyPicks()` gives `recentSites` and `topSites` |
+| `typedOnly` | no | Suggest for what was typed since the input got focus, not for the text it already showed. Set it on an address bar that shows the page's URL |
+| `navigate(row)` | yes | Opens a picked row that has a `url` and no action of its own |
+| `row(row, text)` | no | Draws a row and returns its element. Default: icon, title, subtitle and hint |
+| `header(key)` | no | Draws a group's header, or returns `null` for none. Default: the text in `HEADERS` |
+| `rowClass` | no | The class of the default rows. Default `omnibox-row` |
+| `toggled(open)` | no | Called when the list opens or closes |
+
+The handle:
+
+| Member | What it does |
+| --- | --- |
+| `refresh()` | Ranks again while the input has focus, after something a source reads has changed (a tab closed, a bookmark added) |
+| `close()` | Closes the list until the text changes or the input gets focus again. Call it when the form submits |
+| `open` | Whether the list is open |
+| `destroy()` | Removes the module's listeners from the input |
+
+How it behaves:
+
+- The first row always opens what was typed: "Go to ..." when `toUrl(text)` is an address, "Search <engine> for ..." when it is the search template. Groups follow, ordered by their best row, with at most 3 open tabs, 4 sites (history and bookmarks), 2 pages, 4 completions and 3 rows of any kind of your own, and 10 rows below the first in all. A page open in a tab shows as its tab, not as a site.
+- `local` runs on every keystroke. `complete` and `remote` run 250 ms after the last keystroke, for 2 characters or more, and only when the text is a search (not when `toUrl` makes an address of it). One request runs at a time: new text aborts the one in flight, and an answer for older text is dropped. Until the new answer comes, the last answer's completions that still start with the text stay on the list.
+- ArrowDown and ArrowUp move the highlight and wrap around the ends. Enter opens the highlighted row; with nothing highlighted, it lets the form submit as before. Tab puts the highlighted row's text in the input (`fill`, else its URL, else its title). Escape closes the list. Shift+Delete forgets a row that can be forgotten (a history row, when you give `historyRows` a `forget` function). Hovering highlights. The input keeps the focus, and picking a row blurs it.
+- The empty box shows `picks()` once it is clicked or ArrowDown is pressed. Focusing it alone opens nothing, so a new tab page that focuses its box on load shows no list.
+
+The default renderer's classes: `omnibox-row` (or `rowClass`) on a row, `omnibox-icon` on its `<img>`, `omnibox-text`, `omnibox-sub` (the subtitle) and `omnibox-hint`, and `omnibox-head` on a header. The highlighted row has a `data-hover` attribute and `aria-selected="true"`. `HEADERS` has the header texts ("Open tabs", "Sites", "Pages", "Search suggestions", "Jump back in", "Top sites") and `HINTS` the hints ("Switch to tab", "Open", "Search"); change them to translate the default renderer.
+
+### Sources
+
+| Function | Returns |
+| --- | --- |
+| `tabRows(text, tabs)` | "Switch to tab" rows. A tab is `{ id, url, title?, icon?, activate() }`: `id` stays the same while the tab is open, and `activate()` switches to it. Tabs whose URL is not `http(s)` are left out |
+| `historyRows(text, visits, forget?)` | One row per page of the history (`visitHistory().visits()`), scored by how well it matches and how often and lately it was visited. With `forget(url)`, Shift+Delete removes the page |
+| `bookmarkRows(text, bookmarks)` | Rows for bookmarks `{ url, title?, icon? }`, scored like a page visited often |
+| `historyPicks(visits, openUrls?)` | `{ recentSites, topSites }` for `picks()`, leaving out the pages in `openUrls` |
+| `safeIcon(icon)` | `icon` when it is a `data:image/` URL or a path on your own origin (`/icons/a.png`), else `undefined` |
+
+Every source passes icons through `safeIcon`. A site's own icon URL is dropped because an `<img>` on your page would fetch it straight from the site, outside the proxy ([Titles and icons](Embed-STomp-in-your-site#titles-and-icons) explains).
+
+### visitHistory(options?)
+
+`visitHistory()` keeps the pages your tabs reached in the browser's `localStorage` and nowhere else.
+
+| Option | Default | What it is |
+| --- | --- | --- |
+| `key` | `'omnibox:visits'` | The storage key. Boxes on one origin with the same key share one history |
+| `cap` | `5000` | The most visits kept, newest first |
+| `store` | `localStorage` | Any object with `getItem`, `setItem` and `removeItem`; `null` keeps nothing |
+
+| Method | What it does |
+| --- | --- |
+| `visits()` | The visits, newest first: `{ id, url, title, icon?, at }`, `at` in milliseconds since 1970 |
+| `record(tab, { url, title?, icon? })` | `tab` (any value that stands for one tab) is on `url`. A second report of the URL the tab's last visit has updates that visit's title and icon instead of adding a visit, so call it from every `navigate` report. URLs that are not `http(s)` are ignored |
+| `forget(url)` | Removes every visit of that page (the same scheme, host without `www.`, path and query) |
+| `clear()` | Removes every visit |
+
+Storage that throws (blocked, or full) keeps no history and raises no error.
+
+### Rows of your own
+
+A row is a `Suggestion`: `{ kind, id, title, subtitle?, icon?, url?, displayUrl?, run?, score, fill?, forget? }`. `id` must be unique among the rows, `score` orders them (a row with score 0 is dropped), and a row with `run` calls it instead of `navigate`. The ranking helpers the sources use are exported for rows you score yourself: `matchScore`, `urlMatch`, `scoreUrl`, `recencyWeight`, `frecentSites`, `canonicalUrl`, `hostOf`, `fold`, `siteRow`, `completionRows`, `defaultRow`, `rankAndGroup` and `topPicks`.
 
 ## Data shapes
 
@@ -867,6 +1023,10 @@ The helper names are minted per host origin; `DEFAULT_NAMES` are only fallbacks.
 ### The constructor throws a `TypeError`
 
 An invalid `id`, `names` or `hooks` value. The message names the field.
+
+### `suggest()` resolves to `[]`
+
+The text was empty after trimming, or the engine answered with no completions list. Bing's endpoint has answered `204` with an empty body; try another `engine`. A `429` rejection from Brave in a test run is its answer to headless Chrome's user agent.
 
 ### `setTransport()` throws a `TypeError`
 

@@ -66,11 +66,11 @@ Do not install `@mercuryworkshop/epoxy-transport` from the npm registry. STomp p
 
 ### Install it
 
-The build is the `dist` branch of [Fracital/EpoxyTransport](https://github.com/Fracital/EpoxyTransport), so installing it needs no Rust toolchain. Install the commit STomp's own `package.json` pins (master pins `1698910219815f0437f9ffeba25e837608597486` as of this writing; check `devDependencies` in [`package.json`](https://github.com/Fracital/powerMouse/blob/master/package.json) for the current one, and move it when you move `@sysce/stomp`):
+The build is the `dist` branch of [Fracital/EpoxyTransport](https://github.com/Fracital/EpoxyTransport), so installing it needs no Rust toolchain. Install the commit STomp's own `package.json` pins (master pins `4d5a277e0e7691e572633d829c17619c2ef647b3` as of this writing; check `devDependencies` in [`package.json`](https://github.com/Fracital/powerMouse/blob/master/package.json) for the current one, and move it when you move `@sysce/stomp`):
 
 ```sh
 npm install --save-exact @sysce/stomp@nightly
-npm install "@mercuryworkshop/epoxy-transport@github:Fracital/EpoxyTransport#1698910219815f0437f9ffeba25e837608597486"
+npm install "@mercuryworkshop/epoxy-transport@github:Fracital/EpoxyTransport#4d5a277e0e7691e572633d829c17619c2ef647b3"
 ```
 
 The package reports version `3.0.2-fracital.1`. Its license is AGPL-3.0-only.

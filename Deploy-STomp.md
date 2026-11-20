@@ -8,9 +8,10 @@ In the examples, `app.example.com` and `proxy.example.com` stand for your own tw
 2. Put the host application and the proxy on two origins of one site, use `RemoteController`, and lock the controller frame to your host. ([Two origins on one site](#two-origins-on-one-site))
 3. If proxied pages need `SharedArrayBuffer`, send COOP and COEP on the host page, and COEP plus CORP on the proxy's files. ([Cross-origin isolation headers](#cross-origin-isolation-headers))
 4. Let `?<hash>` asset URLs be `immutable`, revalidate everything else, and never cache `serviceWorker.js` at a CDN. ([Caching](#caching))
-5. Handle `stale` and `rebind` in the host page, and keep `directory` and `codec` the same from one deploy to the next. ([Rolling out an update](#rolling-out-an-update))
-6. Give the host page a Content-Security-Policy that allows the proxy origin as a script and frame source, and send no policy on the proxy's own files. ([The host page's CSP](#the-host-pages-csp))
-7. Forward the WebSocket upgrade on `/wisp/` and raise the proxy's idle timeout. ([Reverse proxy configs](#reverse-proxy-configs))
+5. If you rename the files of `dist/`, put the names in one `assets` object and pass it to `register()` and the controller. ([Serve dist/ under your own names](#serve-dist-under-your-own-names))
+6. Handle `stale` and `rebind` in the host page, and keep `directory` and `codec` the same from one deploy to the next. ([Rolling out an update](#rolling-out-an-update))
+7. Give the host page a Content-Security-Policy that allows the proxy origin as a script and frame source, and send no policy on the proxy's own files. ([The host page's CSP](#the-host-pages-csp))
+8. Forward the WebSocket upgrade on `/wisp/` and raise the proxy's idle timeout. ([Reverse proxy configs](#reverse-proxy-configs))
 
 ## HTTPS
 
@@ -106,6 +107,52 @@ Two MIME types need care:
 - `.mjs` must be served as JavaScript. nginx's stock `mime.types` has no entry for it and sends `application/octet-stream`, which the browser refuses for a module script. The nginx config below adds the type. Caddy gets it right.
 - `.wasm` should be `application/wasm`. STomp falls back to a slower compile when it is not, and epoxy logs a warning.
 
+## Serve dist/ under your own names
+
+You can serve the files of `dist/` under names of your own: a build stamp in each name, so every file can be cached for good, or neutral names, so no URL your users' browsers request carries STomp's file names. Tell STomp the names with one object, keyed like [`init.assets`](Configure-STomp#assets), and pass that object everywhere a name is read:
+
+```js
+const directory = '/static/';
+const assets = {
+	serviceWorker: 'sw.js',
+	rewriterLib: 'rl.7f3a.js',
+	core: 'c.7f3a.wasm',
+	transportWorker: 'tw.7f3a.js',
+	omnibox: 'ob.7f3a.js',
+};
+const name = (key) => assets[key] || StompController.DEFAULT_ASSETS[key];
+
+const registration = await StompController.register(directory, { assets });
+const controller = new StompController({ serviceworker: registration, transport, directory, assets });
+```
+
+- `register()` reads `assets.serviceWorker`. `RemoteController` takes `assets` too and hands it to its controller frame, which registers the worker under that name.
+- A key you leave out keeps its dist name. `StompController.DEFAULT_ASSETS` is the table of those names, and the one way to read them from the classic `Controller.js`.
+- Your page loads some files itself: the controller bundle (`controller.mjs` or `Controller.js`), `SearchBuilder.js` and the omnibox module. STomp never requests them, so name them in your page. The omnibox has the key `omnibox` so that its name can live in the same object:
+
+```js
+const script = document.createElement('script');
+script.src = directory + name('omnibox');
+document.head.append(script); // defines the Omnibox global
+```
+
+STomp still asks for the files in the `immutable` row of [Caching](#caching) as `<your name>?<hash>`, so the same rule works under your names. With a build stamp in every other name, those files can be `immutable` too, except the service worker.
+
+Keep `serviceWorker` one name from build to build, and serve it `no-cache`. The browser keeps the worker's script URL in the registration, and a `register()` call with another name starts an update to the script under that name. With a new name per build, a page that registers the old name after the deploy (an old copy of your host page cached somewhere) puts the old worker back.
+
+### The demo's STOMP_ASSETS
+
+The demo's UI, [demo/public/pm/main.js](https://github.com/Fracital/powerMouse/blob/master/demo/public/pm/main.js), takes its names from `globalThis.STOMP_ASSETS`. A host that vendors the demo sets it in a script that runs before `main.js`:
+
+```html
+<script>
+	globalThis.STOMP_ASSETS = { serviceWorker: 'sw.js', rewriterLib: 'rl.7f3a.js', omnibox: 'ob.7f3a.js' };
+</script>
+<script src="/pm/main.js"></script>
+```
+
+`main.js` passes the object as `assets` to both controllers, registers the service worker in same-origin mode as `/stomp/` plus its `serviceWorker` name, and uses `StompController.DEFAULT_ASSETS` for every key the object lacks. The `<script>` tags in [demo/public/index.html](https://github.com/Fracital/powerMouse/blob/master/demo/public/index.html) that load `Controller.js`, `SearchBuilder.js` and `omnibox.js` name their files themselves, so rename them there. The omnibox's tag is `<script src="/stomp/omnibox.js" defer data-omnibox>`. `main.js` waits for it, and when the page has no such tag or the tag fails to load, it loads the omnibox by its `STOMP_ASSETS` name instead.
+
 ## Rolling out an update
 
 Pin the exact version of `@sysce/stomp` you tested (for example `npm install --save-exact @sysce/stomp@4.2.0-nightly.202611192242.ge5f74c5`, never a range or the bare `nightly` tag), and deploy `dist/` and the transport together. `dist/build.json` and `controller.build` tell you which build is live.
@@ -117,6 +164,8 @@ The service worker calls `skipWaiting()` on install and `clients.claim()` on act
 1. A tab opened after the deploy loads the new `Controller.js`. If the browser still runs the old worker, the controller logs `Stomp: the controller is build <new>, the service worker is build <old>; updating the service worker`, updates the registration, waits up to 5 seconds for the new worker to activate and binds to it. `wait()` resolves on the new worker, and `stale` stays `null`.
 2. A tab that was open during the deploy keeps working on the build it has. Its next proxied navigation makes the browser find the new worker, which takes over. The old controller now talks to a newer worker: it logs `... the new worker has not activated yet, continuing with the old one and switching when it does`, sets `controller.stale` to `{ controller: <old>, worker: <new> }` and fires `stale`. Pages still load. The tab stays stale until it is reloaded, because no worker of the old build is coming back.
 3. When the builds agree again (a worker of the controller's build activates), the controller rebinds on its own and fires `rebind` with `{ build }`.
+
+Chrome stops the old worker at the moment it activates the new one, and a frame navigation the old worker was handling in that moment is never answered. Before `4.2.0-nightly.202611200512.g041dc67`, the frame kept its old document, `go()` waited out its 30 s, and the first site opened after a deploy stayed on "Loading" until a full reload. From that build on, the controller watches its registration for a newer worker that starts activating, and a `go()` navigation (on a `Frame` or a `RemoteFrame`) that has not reported, fired `load` or changed document 1 s later is sent again, once, by way of `about:blank`. The new worker also holds a page's first requests until the controller has shaken hands with it, where before they reached your server, and the old worker keeps a navigation's fetch event open until it has written the document's body, so Chrome does not stop it in the middle of a page. Your page has nothing to do for this.
 
 The proxied pages notice too: an inject bundle of another build than the worker logs `Stomp: this inject bundle is build <x> but the service worker is build <y>; hard-reload the page` in the page's console.
 

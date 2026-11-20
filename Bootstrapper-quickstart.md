@@ -56,7 +56,7 @@ STomp is published as nightly builds under the `nightly` tag, with versions like
 
 Always give the `@nightly` tag. Plain `npm install @sysce/stomp` installs `2.0.0` from 2023, a different program with the old `StompBoot` API.
 
-The second command installs the epoxy transport at the exact commit that STomp version pins as a development dependency in its own `package.json`: a Fracital build with patches upstream epoxy lacks, listed in [`deploy/epoxy/README.md`](https://github.com/Fracital/powerMouse/blob/master/deploy/epoxy/README.md). For the nightly installed above it prints and installs `github:Fracital/EpoxyTransport#1698910219815f0437f9ffeba25e837608597486`. If you pin a STomp version other than the newest nightly, put that version in place of `nightly` in both commands.
+The second command installs the epoxy transport at the exact commit that STomp version pins as a development dependency in its own `package.json`: a Fracital build with patches upstream epoxy lacks, listed in [`deploy/epoxy/README.md`](https://github.com/Fracital/powerMouse/blob/master/deploy/epoxy/README.md). For the nightly installed above it prints and installs `github:Fracital/EpoxyTransport#4d5a277e0e7691e572633d829c17619c2ef647b3`. If you pin a STomp version other than the newest nightly, put that version in place of `nightly` in both commands.
 
 ### 2. Write the server
 

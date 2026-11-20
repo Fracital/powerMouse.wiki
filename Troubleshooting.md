@@ -150,6 +150,10 @@ The page's bundle and the service worker are of two builds. Pages still load. Tw
 
 A proxied page's console may also say `Stomp: this inject bundle is build <x> but the service worker is build <y>; hard-reload the page`. It is the same mismatch, seen from the page.
 
+### The first site after a deploy stays on "Loading"
+
+The frame keeps its old document (`about:blank` in a new tab) and `go()` resolves only after 30 s. Chrome stopped the old service worker while it was answering the navigation. Builds before `4.2.0-nightly.202611200512.g041dc67` do not send such a navigation again; update STomp. [What happens in the browser](Deploy-STomp#what-happens-in-the-browser) explains the fix.
+
 ### Users still get the old version
 
 Something caches `serviceWorker.js` or the files without a hash. STomp registers the worker with `updateViaCache: 'none'`, which bypasses the browser's HTTP cache but not a CDN's. Serve `serviceWorker.js` and every file not asked for by a hash with `Cache-Control: no-cache`, and check that your CDN respects it (Cloudflare's Browser Cache TTL overrides origin headers unless a cache rule says otherwise). [Caching](Deploy-STomp#caching) has the full table.

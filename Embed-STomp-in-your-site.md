@@ -1,4 +1,4 @@
-This page shows how to build a browser around STomp: tabs, an address bar, Back and Forward, titles and icons, popups that open as tabs, a request log and your own error page. Each section teaches one part of the host API. The [worked example](#worked-example) at the end puts all of it in one HTML page and one module script that you can copy and run.
+This page shows how to build a browser around STomp: tabs, an address bar with suggestions, Back and Forward, titles and icons, popups that open as tabs, a request log and your own error page. Each section teaches one part of the host API. The [worked example](#worked-example) at the end puts all of it in one HTML page and one module script that you can copy and run.
 
 You need STomp installed and its `dist/` served from a directory of your site, plus a Wisp relay. [Install into an existing app](Install-into-an-existing-app) covers that. The code on this page uses the same-origin `StompController`, which is the shortest setup. Same-origin mode is for development: a proxied page shares your page's origin, and STomp's hooks are not a security boundary. For anything public, switch to `RemoteController` as [Origin isolation](Origin-isolation) shows. The rest of the code stays the same.
 
@@ -70,6 +70,8 @@ form.addEventListener('submit', (event) => {
 ```
 
 The bar shows the tab's real URL from its `navigate` reports (next sections). Do not overwrite it while the user is typing in it: skip the update when `document.activeElement` is the input.
+
+To show suggestions under the bar while the user types, see [Suggest as the user types](#suggest-as-the-user-types).
 
 ## Give each tab its own frame
 
@@ -147,6 +149,106 @@ function showTab() {
 The `Frame` keeps the last values too: `frame.url` (read from the page itself), `frame.title` and `frame.lastNavigate`. A `RemoteFrame` has `url`, `title`, `canGoBack` and `canGoForward` as plain fields instead.
 
 Error pages do not report. While one shows, `frame.title` and `frame.lastNavigate` still describe the page before it, and `frame.url` is `null`. [Show your own error page](#show-your-own-error-page) has a way to hear about them.
+
+## Suggest as the user types
+
+The omnibox module gives your address bar a dropdown like a browser's: open tabs to switch to, pages your tabs visited, bookmarks, and the search engine's completions. It is in `dist/` as the ES module `omnibox.mjs` (`@sysce/stomp/omnibox` with a bundler) and as the classic script `omnibox.js`, whose global is `Omnibox`, in builds from `4.2.0-nightly.202611200512.g041dc67` on. Proxied pages never load it.
+
+The completions come from `controller.suggest()`, which asks the engine through the transport. Your server never sees what the user types, and the engine gets the text from the relay's address with no cookies.
+
+Put the input and an empty list in one positioned box:
+
+```html
+<form id="toolbar">
+	<div class="omnibox">
+		<input id="address" placeholder="Search or type a URL" />
+		<div id="suggestions"></div>
+	</div>
+</form>
+```
+
+The module has no CSS. It empties the list while it is closed and puts `data-hover` on the highlighted row, so this is enough to start:
+
+```css
+.omnibox { position: relative; flex: 1; }
+#address { width: 100%; }
+#suggestions { position: absolute; top: 100%; left: 0; right: 0; z-index: 1; background: Canvas; border: 1px solid GrayText; }
+#suggestions:empty { display: none; }
+.omnibox-head { padding: 4px 8px; font-size: 12px; opacity: 0.7; }
+.omnibox-row { display: flex; align-items: center; gap: 8px; padding: 4px 8px; }
+.omnibox-row[data-hover] { background: Highlight; color: HighlightText; }
+.omnibox-icon { width: 16px; height: 16px; }
+.omnibox-sub { margin-left: 8px; opacity: 0.7; }
+.omnibox-hint { margin-left: auto; opacity: 0.7; }
+```
+
+Give each tab an id when you open it (`const tab = { id: ++lastTabId, frame, info: null }` in `openTab()`), then attach the box:
+
+```js
+import * as Omnibox from '/stomp/omnibox.mjs';
+
+const engine = 'https://duckduckgo.com/?q=%s'; // the template SearchBuilder has
+const visits = Omnibox.visitHistory(); // localStorage, key 'omnibox:visits'
+const bookmarks = [{ url: 'https://en.wikipedia.org/', title: 'Wikipedia' }];
+
+// every tab but the one on show, as "Switch to tab" rows
+const otherTabs = () =>
+	tabs
+		.filter((tab) => tab !== activeTab && tab.frame.url)
+		.map((tab) => ({
+			id: tab.id,
+			url: tab.frame.url,
+			title: tab.frame.title ?? '',
+			activate: () => select(tab),
+		}));
+
+const box = Omnibox.attachOmnibox({
+	input: address,
+	list: document.getElementById('suggestions'),
+	search: engine,
+	toUrl: typed,
+	typedOnly: true,
+	local: (text) => [
+		...Omnibox.tabRows(text, otherTabs()),
+		...Omnibox.historyRows(text, visits.visits(), (url) => visits.forget(url)),
+		...Omnibox.bookmarkRows(text, bookmarks),
+	],
+	complete: (text, signal) => controller.suggest(text, { engine, signal }),
+	picks: () => ({
+		...Omnibox.historyPicks(
+			visits.visits(),
+			tabs.map((tab) => tab.frame.url).filter(Boolean),
+		),
+		openTabs: Omnibox.tabRows('', otherTabs()),
+	}),
+	navigate: (row) => {
+		address.value = row.url;
+		form.requestSubmit();
+	},
+});
+form.addEventListener('submit', () => box.close());
+```
+
+And keep each page a tab reaches, in `openTab()`:
+
+```js
+frame.addEventListener('navigate', (event) => {
+	visits.record(tab, { url: event.detail.url, title: event.detail.title });
+});
+```
+
+What each part does:
+
+- `local` returns the rows your page knows about, scored for the text. It runs on every keystroke, so it reads from memory. `tabRows` makes "Switch to tab" rows that call your `activate()`. `historyRows` ranks the visit history by match, visits and recency; its third argument lets Shift+Delete forget a page. `bookmarkRows` takes `{ url, title }` objects.
+- `complete` runs 250 ms after the user stops typing, for 2 characters or more, and only for a search, not for text that reads as an address. A new keystroke aborts the request in flight through `signal`, and a late answer is dropped.
+- `typedOnly: true` is for a bar that shows the tab's URL: the list follows what the user types after focusing it, not the URL that was already there.
+- `navigate` gets a picked row that has a URL. Putting it in the input and submitting the form runs it through the same code as Enter, and the `submit` listener closes the list.
+- Clicking the empty bar, or pressing ArrowDown in it, shows `picks()`: recent and frequent sites and the other tabs.
+- `record()` updates the tab's last visit when the URL is the same, so calling it on every report (the title arrives after the URL) adds one visit per page, not one per report.
+
+The keys work as in Chrome's address bar: the arrows move and wrap around, Enter opens the highlighted row or submits the form when none is, Tab fills the input, Escape closes the list.
+
+Without a module loader, load `<script src="/stomp/omnibox.js"></script>` and use the `Omnibox` global in place of the import. With `RemoteController` the code is the same; the controller frame asks the engine. Leave `icon` out of `record()` and the tab rows unless it is a `data:image/` URL or a path on your origin: the module drops a site's own icon URL, which your page would load straight from the site. [Configure STomp](Configure-STomp#omnibox) lists every option, and [search suggestions](Configure-STomp#search-suggestions) the engines.
 
 ## Titles and icons
 
@@ -405,7 +507,7 @@ Install and run it (Node 22 or newer):
 mkdir tiny-browser && cd tiny-browser
 npm init -y && npm pkg set type=module
 npm install --save-exact @sysce/stomp@nightly holywisp@0.5.3 express@5
-npm install "@mercuryworkshop/epoxy-transport@github:Fracital/EpoxyTransport#1698910219815f0437f9ffeba25e837608597486"
+npm install "@mercuryworkshop/epoxy-transport@github:Fracital/EpoxyTransport#4d5a277e0e7691e572633d829c17619c2ef647b3"
 node server.mjs
 ```
 
