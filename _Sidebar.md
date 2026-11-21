@@ -11,6 +11,7 @@ Build
 - [Embed STomp in your site](Embed-STomp-in-your-site)
 - [Origin isolation](Origin-isolation)
 - [Transports and Wisp](Transports-and-Wisp)
+- [vibeOS](vibeOS)
 
 Reference
 
